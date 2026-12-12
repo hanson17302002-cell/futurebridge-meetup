@@ -1343,5 +1343,71 @@ addEventListener('resize',fit);fit();
 const m=/^#s(\d+)$/.exec(location.hash);show(m?+m[1]-1:0);
 }
 </script>
+<style>
+#rcBox{position:fixed;inset:0;z-index:20;display:none;align-items:center;justify-content:center;background:rgba(5,4,26,.82);font-family:Pretendard,sans-serif;color:#fff}
+#rcBox.on{display:flex}
+#rcCard{background:#14104a;border:1px solid rgba(255,255,255,.25);border-radius:24px;padding:32px 40px;text-align:center;min-width:340px}
+#rcCard h2{margin:0 0 6px;font-size:26px}#rcCard p{margin:6px 0;color:#c9c6ee;font-size:16px}
+#rcQr{background:#fff;padding:12px;border-radius:12px;display:inline-block;margin:14px 0}
+#rcCode{font-size:40px;font-weight:700;letter-spacing:.18em;font-variant-numeric:tabular-nums}
+#rcCard button{margin-top:14px;height:44px;padding:0 22px;border-radius:999px;border:1px solid rgba(255,255,255,.35);background:rgba(255,255,255,.1);color:#fff;font:600 15px Pretendard,sans-serif;cursor:pointer}
+#rcDot{display:inline-block;width:9px;height:9px;border-radius:50%;background:#888;margin-right:6px;vertical-align:middle}
+#rcDot.ok{background:#5be38c}
+</style>
+<div id="rcBox" role="dialog" aria-label="휴대폰 리모컨 연결"><div id="rcCard">
+<h2>휴대폰 리모컨 연결</h2><p>휴대폰 카메라로 QR을 찍거나, 리모컨 화면에 코드를 입력하세요</p>
+<div id="rcQr"></div><div id="rcCode">------</div>
+<p><span id="rcDot"></span><span id="rcStat">연결 준비 중…</span></p>
+<p style="font-size:14px">PC와 휴대폰을 같은 Wi-Fi에 연결하면 가장 안정적입니다</p>
+<button type="button" id="rcClose">닫기</button></div></div>
+<audio id="bgm" loop preload="auto"></audio>
+<input type="file" id="bgmFile" accept="audio/*" hidden>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+const box=$('rcBox'),bgm=$('bgm'),file=$('bgmFile');
+let bgmName='',vol=0.6,fadeT=null;bgm.volume=vol;
+const key=k=>dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));
+const state=()=>{const s=document.querySelector('#deck>section.on');const [n,t]=($('num').textContent||'1 / 1').split('/').map(x=>+x.trim());
+  return {n,total:t,label:s?s.dataset.label:'',round:!!(s&&s.dataset.round),timer:s?.querySelector('.rt-time')?.textContent||'',tstate:s?.querySelector('.rt-state')?.textContent||'',
+  labels:[...document.querySelectorAll('#deck>section')].map(x=>x.dataset.label),bgm:{name:bgmName,playing:!bgm.paused,vol}}};
+const fade=(to,ms,done)=>{clearInterval(fadeT);const from=bgm.volume,st=Date.now();fadeT=setInterval(()=>{const k=Math.min(1,(Date.now()-st)/ms);bgm.volume=from+(to-from)*k;if(k>=1){clearInterval(fadeT);done&&done()}},40)};
+const play=()=>{if(!bgm.src)return;bgm.volume=0;bgm.play().then(()=>fade(vol,1200)).catch(()=>{$('rcStat').textContent='BGM 재생이 막혔습니다. PC 화면을 한 번 클릭해 주세요'})};
+const pause=()=>fade(0,1000,()=>bgm.pause());
+const handle=m=>{switch(m.t){
+  case'next':key('ArrowRight');break;case'prev':key('ArrowLeft');break;
+  case'go':{const c=state().n;const d=m.n-c;for(let i=0;i<Math.abs(d);i++)key(d>0?'ArrowRight':'ArrowLeft');break}
+  case'timer':key('s');break;case'reset':key('r');break;
+  case'bgm':bgm.paused?play():pause();break;
+  case'vol':vol=Math.max(0,Math.min(1,+m.v));clearInterval(fadeT);if(!bgm.paused)bgm.volume=vol;break;}};
+file.onchange=()=>{const f=file.files[0];if(!f)return;bgm.src=URL.createObjectURL(f);bgmName=f.name;bgm.pause();};
+let id;try{id=localStorage.getItem('fbmRemoteId')}catch(e){}
+if(!/^\d{6}$/.test(id||'')){id=String(Math.floor(100000+Math.random()*900000));try{localStorage.setItem('fbmRemoteId',id)}catch(e){}}
+$('rcCode').textContent=id.slice(0,3)+' '+id.slice(3);
+const url=location.href.replace(/[#?].*$/,'').replace(/index\.html$/,'')+'remote.html?id='+id;
+try{new QRCode($('rcQr'),{text:url,width:200,height:200,correctLevel:QRCode.CorrectLevel.M})}catch(e){$('rcQr').textContent=url}
+const conns=new Set();
+const setStat=()=>{$('rcDot').classList.toggle('ok',conns.size>0);$('rcStat').textContent=conns.size?'휴대폰 '+conns.size+'대 연결됨':'연결 대기 중'};
+let peer;const start=()=>{if(!window.Peer){$('rcStat').textContent='리모컨 기능을 불러오지 못했습니다 (인터넷 연결 확인)';return}
+  peer=new Peer('fbm-'+id);
+  peer.on('open',setStat);
+  peer.on('connection',c=>{c.on('open',()=>{conns.add(c);setStat();c.send(state());box.classList.remove('on')});c.on('data',m=>{handle(m);setTimeout(()=>c.open&&c.send(state()),120)});c.on('close',()=>{conns.delete(c);setStat()});c.on('error',()=>{conns.delete(c);setStat()})});
+  peer.on('error',e=>{$('rcStat').textContent='연결 오류: '+(e.type||'')+' — 잠시 후 다시 시도합니다';if(e.type==='unavailable-id'||e.type==='network'||e.type==='server-error'||e.type==='socket-error'){try{peer.destroy()}catch(_){}setTimeout(start,4000)}});
+  peer.on('disconnected',()=>{try{peer.reconnect()}catch(_){}});};
+start();
+setInterval(()=>{if(!conns.size)return;const s=state();for(const c of conns)if(c.open)c.send(s)},700);
+$('rcClose').onclick=e=>{e.stopPropagation();box.classList.remove('on')};
+box.addEventListener('click',e=>e.stopPropagation());
+const bar=$('bar'),fs=$('fs');
+if(bar){const mk=(t,f)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=e=>{e.stopPropagation();f(e)};bar.insertBefore(b,fs);return b};
+  mk('리모컨',()=>box.classList.add('on'));
+  const bb=mk('BGM',e=>{if(e.shiftKey||!bgm.src)file.click();else{bgm.paused?play():pause()}});bb.title='Shift+클릭: 음악 파일 바꾸기';
+  setInterval(()=>{bb.textContent=bgmName?(bgm.paused?'BGM ▶':'BGM ❚❚'):'BGM'},500);
+  bb.oncontextmenu=e=>{e.preventDefault()};}
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='q'||e.key==='Q')box.classList.toggle('on');else if(e.key==='m'||e.key==='M'){bgm.paused?play():pause()}});
+}
+</script>
 </body>
 </html>

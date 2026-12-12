@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="color-scheme" content="dark only">
+<title>밋업데이 리모컨</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pretendard@1.3.9/dist/web/static/pretendard.min.css">
+<style>
+:root{color-scheme:dark}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;min-height:100vh;background:#0b0838;color:#fff;font:16px/1.5 Pretendard,system-ui,sans-serif;padding:max(16px,env(safe-area-inset-top)) 16px 24px}
+h1{font-size:18px;margin:0 0 12px;font-weight:700;display:flex;align-items:center;gap:8px}
+.dot{width:10px;height:10px;border-radius:50%;background:#777}.dot.ok{background:#5be38c}
+.card{background:#14104a;border:1px solid rgba(255,255,255,.14);border-radius:18px;padding:16px;margin-bottom:14px}
+.lbl{font-size:13px;color:#a9a6d8;margin-bottom:4px}
+.now{font-size:24px;font-weight:700;line-height:1.25}
+.cnt{font-size:15px;color:#c9c6ee;font-variant-numeric:tabular-nums}
+.nav{display:grid;grid-template-columns:1fr 1.6fr;gap:10px;margin-top:12px}
+button{font:inherit;color:#fff;border:1px solid rgba(255,255,255,.25);background:rgba(255,255,255,.08);border-radius:14px;min-height:56px;font-weight:600;font-size:18px}
+button:active{background:rgba(255,255,255,.22)}
+button.pri{background:#ef8686;border-color:#ef8686;color:#14104a}
+button:disabled{opacity:.35}
+select,input[type=text]{width:100%;font:16px Pretendard,sans-serif;color:#fff;background:#0b0838;border:1px solid rgba(255,255,255,.3);border-radius:12px;padding:12px;margin-top:10px}
+.timer{font-size:64px;font-weight:700;font-variant-numeric:tabular-nums;text-align:center;line-height:1.1}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:10px}
+input[type=range]{width:100%;height:44px;accent-color:#ef8686}
+.vol{display:flex;justify-content:space-between;font-size:14px;color:#c9c6ee}
+.hint{font-size:13px;color:#8e8bc0;margin-top:8px}
+#join{display:none}
+</style>
+</head>
+<body>
+<h1><span class="dot" id="dot"></span><span id="st">연결 중…</span></h1>
+
+<div class="card" id="join">
+  <div class="lbl">PC 화면의 6자리 코드</div>
+  <input type="text" id="code" inputmode="numeric" maxlength="7" placeholder="예: 123 456" aria-label="연결 코드">
+  <button class="pri" id="go" style="width:100%;margin-top:10px">연결</button>
+  <div class="hint">PC 송출 화면 하단 '리모컨' 버튼(또는 Q 키)을 누르면 코드가 보입니다.</div>
+</div>
+
+<div class="card">
+  <div class="lbl">현재 화면</div>
+  <div class="now" id="now">—</div>
+  <div class="cnt" id="cnt">– / –</div>
+  <div class="nav"><button id="prev" aria-label="이전 화면">← 이전</button><button class="pri" id="next" aria-label="다음 화면">다음 →</button></div>
+  <select id="jump" aria-label="화면 바로 가기"><option>화면 바로 가기</option></select>
+</div>
+
+<div class="card" id="tcard">
+  <div class="lbl">라운드 타이머 <span id="tst"></span></div>
+  <div class="timer" id="tm">--:--</div>
+  <div class="row"><button id="tgo">시작 / 정지</button><button id="trs">리셋</button></div>
+  <div class="hint">라운드 화면에서만 작동합니다.</div>
+</div>
+
+<div class="card">
+  <div class="lbl">BGM <span id="bn"></span></div>
+  <button id="bgm" style="width:100%">재생 / 정지</button>
+  <div class="vol" style="margin-top:12px"><span>볼륨</span><span id="vv">60%</span></div>
+  <input type="range" id="vol" min="0" max="100" value="60" aria-label="BGM 볼륨">
+  <div class="hint">음악 파일은 PC 화면 하단 'BGM' 버튼으로 먼저 불러와 주세요. 재생·정지는 부드럽게 페이드됩니다.</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script>
+{
+const $=id=>document.getElementById(id);
+let conn=null,peer=null,id=new URLSearchParams(location.search).get('id')||'',labels=[],volTouch=0;
+const st=(t,ok)=>{$('st').textContent=t;$('dot').classList.toggle('ok',!!ok)};
+const send=m=>{if(conn&&conn.open)conn.send(m);if(navigator.vibrate)navigator.vibrate(15)};
+const render=s=>{
+  $('now').textContent=s.label||'—';$('cnt').textContent=s.n+' / '+s.total;
+  $('prev').disabled=s.n<=1;$('next').disabled=s.n>=s.total;
+  if(s.labels&&s.labels.join('|')!==labels.join('|')){labels=s.labels;$('jump').innerHTML='<option value="">화면 바로 가기</option>'+labels.map((l,i)=>'<option value="'+(i+1)+'"></option>').join('');
+    [...$('jump').options].slice(1).forEach((o,i)=>o.textContent=(i+1)+'. '+labels[i]);}
+  $('tm').textContent=s.round?s.timer:'--:--';$('tst').textContent=s.round?'· '+s.tstate:'';
+  $('tgo').disabled=$('trs').disabled=!s.round;
+  $('bn').textContent=s.bgm.name?'· '+s.bgm.name+(s.bgm.playing?' (재생 중)':' (정지)'):'· 파일 없음';
+  if(Date.now()-volTouch>1500){$('vol').value=Math.round(s.bgm.vol*100);$('vv').textContent=Math.round(s.bgm.vol*100)+'%'}
+};
+const connect=()=>{
+  id=(id||'').replace(/\D/g,'');
+  if(id.length!==6){$('join').style.display='block';st('PC 코드를 입력해 주세요');return}
+  $('join').style.display='none';st('PC에 연결하는 중…');
+  if(!window.Peer){st('리모컨 기능을 불러오지 못했습니다');return}
+  if(!peer||peer.destroyed){peer=new Peer();peer.on('error',e=>{st('연결 오류: '+(e.type||'')+' — 다시 시도 중');setTimeout(retry,3000)});peer.on('open',link)}else link();
+};
+const link=()=>{conn=peer.connect('fbm-'+id,{reliable:true});
+  conn.on('open',()=>st('PC와 연결됨 ('+id.slice(0,3)+' '+id.slice(3)+')',true));
+  conn.on('data',render);
+  conn.on('close',()=>{st('연결이 끊겼습니다 — 다시 연결 중');setTimeout(retry,2000)});};
+let busy=false;const retry=()=>{if(busy||(conn&&conn.open))return;busy=true;setTimeout(()=>busy=false,2500);try{if(peer&&!peer.destroyed&&!peer.disconnected)link();else{peer&&peer.destroy();peer=null;connect()}}catch(e){peer=null;connect()}};
+$('go').onclick=()=>{id=$('code').value;const u=new URL(location.href);u.searchParams.set('id',id.replace(/\D/g,''));history.replaceState(null,'',u);connect()};
+$('prev').onclick=()=>send({t:'prev'});$('next').onclick=()=>send({t:'next'});
+$('jump').onchange=e=>{const n=+e.target.value;if(n)send({t:'go',n});e.target.selectedIndex=0};
+$('tgo').onclick=()=>send({t:'timer'});$('trs').onclick=()=>send({t:'reset'});
+$('bgm').onclick=()=>send({t:'bgm'});
+$('vol').oninput=e=>{volTouch=Date.now();$('vv').textContent=e.target.value+'%';if(conn&&conn.open)conn.send({t:'vol',v:e.target.value/100})};
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)retry()});
+connect();
+}
+</script>
+</body>
+</html>
