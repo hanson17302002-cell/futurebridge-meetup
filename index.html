@@ -1358,31 +1358,29 @@ const m=/^#s(\d+)$/.exec(location.hash);show(m?+m[1]-1:0);
 <h2>휴대폰 리모컨 연결</h2><p>휴대폰 카메라로 QR을 찍거나, 리모컨 화면에 코드를 입력하세요</p>
 <div id="rcQr"></div><div id="rcCode">------</div>
 <p><span id="rcDot"></span><span id="rcStat">연결 준비 중…</span></p>
+<p id="rcSys" style="font-size:14px">PC 볼륨 도우미 확인 중…</p>
 <p style="font-size:14px">PC와 휴대폰을 같은 Wi-Fi에 연결하면 가장 안정적입니다</p>
 <button type="button" id="rcClose">닫기</button></div></div>
-<audio id="bgm" loop preload="auto"></audio>
-<input type="file" id="bgmFile" accept="audio/*" hidden>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
 <script>
 {
 const $=id=>document.getElementById(id);
-const box=$('rcBox'),bgm=$('bgm'),file=$('bgmFile');
-let bgmName='',vol=0.6,fadeT=null;bgm.volume=vol;
+const box=$('rcBox');
+const H='http://localhost:39217';let sys={ok:false,vol:0,mute:false};
+const hx=async q=>{try{const r=await fetch(H+q,{cache:'no-store'});const j=await r.json();sys={ok:!!j.ok,vol:+j.vol||0,mute:!!j.mute}}catch(e){sys={ok:false,vol:0,mute:false}}};
+hx('/vol');setInterval(()=>{hx('/vol').then(()=>{const e=$('rcSys');if(e)e.textContent=sys.ok?'PC 볼륨 도우미 연결됨 ('+Math.round(sys.vol*100)+'%)':'PC 볼륨 도우미 꺼짐 — 볼륨 조절을 쓰려면 실행해 주세요'})},1500);
 const key=k=>dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));
 const state=()=>{const s=document.querySelector('#deck>section.on');const [n,t]=($('num').textContent||'1 / 1').split('/').map(x=>+x.trim());
   return {n,total:t,label:s?s.dataset.label:'',round:!!(s&&s.dataset.round),timer:s?.querySelector('.rt-time')?.textContent||'',tstate:s?.querySelector('.rt-state')?.textContent||'',
-  labels:[...document.querySelectorAll('#deck>section')].map(x=>x.dataset.label),bgm:{name:bgmName,playing:!bgm.paused,vol}}};
-const fade=(to,ms,done)=>{clearInterval(fadeT);const from=bgm.volume,st=Date.now();fadeT=setInterval(()=>{const k=Math.min(1,(Date.now()-st)/ms);bgm.volume=from+(to-from)*k;if(k>=1){clearInterval(fadeT);done&&done()}},40)};
-const play=()=>{if(!bgm.src)return;bgm.volume=0;bgm.play().then(()=>fade(vol,1200)).catch(()=>{$('rcStat').textContent='BGM 재생이 막혔습니다. PC 화면을 한 번 클릭해 주세요'})};
-const pause=()=>fade(0,1000,()=>bgm.pause());
+  labels:[...document.querySelectorAll('#deck>section')].map(x=>x.dataset.label),sys}};
 const handle=m=>{switch(m.t){
   case'next':key('ArrowRight');break;case'prev':key('ArrowLeft');break;
   case'go':{const c=state().n;const d=m.n-c;for(let i=0;i<Math.abs(d);i++)key(d>0?'ArrowRight':'ArrowLeft');break}
   case'timer':key('s');break;case'reset':key('r');break;
-  case'bgm':bgm.paused?play():pause();break;
-  case'vol':vol=Math.max(0,Math.min(1,+m.v));clearInterval(fadeT);if(!bgm.paused)bgm.volume=vol;break;}};
-file.onchange=()=>{const f=file.files[0];if(!f)return;bgm.src=URL.createObjectURL(f);bgmName=f.name;bgm.pause();};
+  case'svol':hx('/set?v='+Math.max(0,Math.min(1,+m.v)).toFixed(2));break;
+  case'sstep':hx('/step?d='+(+m.d).toFixed(2));break;
+  case'smute':hx('/mute?m='+(sys.mute?0:1));break;}};
 let id;try{id=localStorage.getItem('fbmRemoteId')}catch(e){}
 if(!/^\d{6}$/.test(id||'')){id=String(Math.floor(100000+Math.random()*900000));try{localStorage.setItem('fbmRemoteId',id)}catch(e){}}
 $('rcCode').textContent=id.slice(0,3)+' '+id.slice(3);
@@ -1403,10 +1401,8 @@ box.addEventListener('click',e=>e.stopPropagation());
 const bar=$('bar'),fs=$('fs');
 if(bar){const mk=(t,f)=>{const b=document.createElement('button');b.type='button';b.textContent=t;b.onclick=e=>{e.stopPropagation();f(e)};bar.insertBefore(b,fs);return b};
   mk('리모컨',()=>box.classList.add('on'));
-  const bb=mk('BGM',e=>{if(e.shiftKey||!bgm.src)file.click();else{bgm.paused?play():pause()}});bb.title='Shift+클릭: 음악 파일 바꾸기';
-  setInterval(()=>{bb.textContent=bgmName?(bgm.paused?'BGM ▶':'BGM ❚❚'):'BGM'},500);
-  bb.oncontextmenu=e=>{e.preventDefault()};}
-addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='q'||e.key==='Q')box.classList.toggle('on');else if(e.key==='m'||e.key==='M'){bgm.paused?play():pause()}});
+}
+addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='q'||e.key==='Q')box.classList.toggle('on');});
 }
 </script>
 </body>

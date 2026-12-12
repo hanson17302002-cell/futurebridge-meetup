@@ -56,11 +56,11 @@ input[type=range]{width:100%;height:44px;accent-color:#ef8686}
 </div>
 
 <div class="card">
-  <div class="lbl">BGM <span id="bn"></span></div>
-  <button id="bgm" style="width:100%">재생 / 정지</button>
-  <div class="vol" style="margin-top:12px"><span>볼륨</span><span id="vv">60%</span></div>
-  <input type="range" id="vol" min="0" max="100" value="60" aria-label="BGM 볼륨">
-  <div class="hint">음악 파일은 PC 화면 하단 'BGM' 버튼으로 먼저 불러와 주세요. 재생·정지는 부드럽게 페이드됩니다.</div>
+  <div class="lbl">PC 볼륨 <span id="sst"></span></div>
+  <div class="timer" id="sv" style="font-size:48px">--%</div>
+  <input type="range" id="vol" min="0" max="100" value="0" aria-label="PC 볼륨">
+  <div class="row" style="grid-template-columns:1fr 1fr 1fr"><button id="vdn" aria-label="볼륨 5% 낮추기">− 5</button><button id="vmu">음소거</button><button id="vup" aria-label="볼륨 5% 높이기">+ 5</button></div>
+  <div class="hint">PC 전체 소리(틀어 둔 BGM 포함)를 조절합니다. PC에서 'PC볼륨도우미'를 실행해 두어야 작동합니다.</div>
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
@@ -77,8 +77,9 @@ const render=s=>{
     [...$('jump').options].slice(1).forEach((o,i)=>o.textContent=(i+1)+'. '+labels[i]);}
   $('tm').textContent=s.round?s.timer:'--:--';$('tst').textContent=s.round?'· '+s.tstate:'';
   $('tgo').disabled=$('trs').disabled=!s.round;
-  $('bn').textContent=s.bgm.name?'· '+s.bgm.name+(s.bgm.playing?' (재생 중)':' (정지)'):'· 파일 없음';
-  if(Date.now()-volTouch>1500){$('vol').value=Math.round(s.bgm.vol*100);$('vv').textContent=Math.round(s.bgm.vol*100)+'%'}
+  const y=s.sys||{};$('sst').textContent=y.ok?(y.mute?'· 음소거 중':'· 연결됨'):'· 도우미 꺼짐';
+  ['vol','vdn','vup','vmu'].forEach(k=>$(k).disabled=!y.ok);$('vmu').textContent=y.mute?'음소거 해제':'음소거';
+  if(Date.now()-volTouch>2000){$('vol').value=Math.round((y.vol||0)*100);$('sv').textContent=y.ok?(y.mute?'음소거':Math.round(y.vol*100)+'%'):'--%'}
 };
 const connect=()=>{
   id=(id||'').replace(/\D/g,'');
@@ -96,8 +97,8 @@ $('go').onclick=()=>{id=$('code').value;const u=new URL(location.href);u.searchP
 $('prev').onclick=()=>send({t:'prev'});$('next').onclick=()=>send({t:'next'});
 $('jump').onchange=e=>{const n=+e.target.value;if(n)send({t:'go',n});e.target.selectedIndex=0};
 $('tgo').onclick=()=>send({t:'timer'});$('trs').onclick=()=>send({t:'reset'});
-$('bgm').onclick=()=>send({t:'bgm'});
-$('vol').oninput=e=>{volTouch=Date.now();$('vv').textContent=e.target.value+'%';if(conn&&conn.open)conn.send({t:'vol',v:e.target.value/100})};
+let vt=0;$('vol').oninput=e=>{volTouch=Date.now();$('sv').textContent=e.target.value+'%';clearTimeout(vt);vt=setTimeout(()=>{if(conn&&conn.open)conn.send({t:'svol',v:e.target.value/100})},120)};
+$('vdn').onclick=()=>{volTouch=0;send({t:'sstep',d:-0.05})};$('vup').onclick=()=>{volTouch=0;send({t:'sstep',d:0.05})};$('vmu').onclick=()=>send({t:'smute'});
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)retry()});
 connect();
 }
