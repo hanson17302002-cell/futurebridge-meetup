@@ -1341,6 +1341,7 @@ let t;const wake=()=>{document.body.classList.remove('idle');clearTimeout(t);t=s
 addEventListener('mousemove',wake);addEventListener('keydown',wake);wake();
 addEventListener('resize',fit);fit();
 const m=/^#s(\d+)$/.exec(location.hash);show(m?+m[1]-1:0);
+window.FBMcore={show:n=>show(n),idx:()=>i,S};
 }
 </script>
 <style>
@@ -1404,6 +1405,129 @@ if(bar){const mk=(t,f)=>{const b=document.createElement('button');b.type='button
 }
 addEventListener('keydown',e=>{if(e.metaKey||e.ctrlKey||e.altKey)return;if(e.key==='q'||e.key==='Q')box.classList.toggle('on');});
 }
+</script>
+<script>
+/* 발표자 모드: 전체화면 → 확장 모니터(2번)에 송출, 1번 모니터에 컨트롤 창 */
+(function(){
+const C=window.FBMcore; if(!C) return;
+const fsb=document.getElementById('fs');
+let ctrl=null, busy=false;
+const isFs=()=>!!(document.fullscreenElement||document.webkitFullscreenElement);
+const toast=(msg)=>{let t=document.getElementById('pmToast');if(!t){t=document.createElement('div');t.id='pmToast';t.style.cssText='position:fixed;left:50%;top:24px;transform:translateX(-50%);z-index:50;background:rgba(10,8,40,.92);color:#fff;font:600 16px/1.5 Pretendard,sans-serif;padding:12px 20px;border-radius:12px;border:1px solid rgba(255,255,255,.25);max-width:80vw;text-align:center';document.body.appendChild(t)}t.textContent=msg;t.style.display='block';clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',5000)};
+const plainFs=()=>{const e=document.documentElement;try{const p=(e.requestFullscreen||e.webkitRequestFullscreen).call(e);if(p&&p.catch)p.catch(()=>{})}catch(x){}};
+async function present(){
+  if(busy) return; busy=true;
+  try{
+    if(isFs()){ (document.exitFullscreen||document.webkitExitFullscreen).call(document); return; }
+    let sd=null;
+    if('getScreenDetails' in window){ try{ sd=await window.getScreenDetails(); }catch(x){ sd=null; } }
+    if(!sd||sd.screens.length<2){
+      plainFs();
+      if(sd===null && 'getScreenDetails' in window) toast('확장 모니터 송출은 "창 관리" 권한을 허용해야 합니다. 허용 후 전체화면을 다시 누르세요.');
+      return;
+    }
+    const cur=sd.currentScreen;
+    const ext=sd.screens.find(s=>s!==cur && !s.isPrimary) || sd.screens.find(s=>s!==cur);
+    try{ await document.documentElement.requestFullscreen({screen:ext}); }
+    catch(x){ toast('2번 화면 전체화면이 막혔습니다. 전체화면 버튼을 한 번 더 눌러 주세요.'); return; }
+    openCtrl(cur);
+  } finally { busy=false; }
+}
+function openCtrl(scr){
+  if(ctrl && !ctrl.closed){ try{ctrl.focus()}catch(x){} return; }
+  let f='popup';
+  if(scr) f+=`,left=${scr.availLeft},top=${scr.availTop},width=${scr.availWidth},height=${scr.availHeight}`;
+  else f+=',width=1280,height=800';
+  ctrl=window.open('', 'fbm_presenter', f);
+  if(!ctrl){ toast('컨트롤 창이 팝업 차단에 막혔습니다. 주소창의 팝업 허용 후 P 키를 누르세요.'); return; }
+  buildCtrl(ctrl);
+}
+window.FBMpresenter={open:()=>openCtrl(null),present};
+if(fsb){ fsb.onclick=present; }
+addEventListener('keydown',e=>{
+  if(e.metaKey||e.ctrlKey||e.altKey) return;
+  if(e.key==='f'||e.key==='F'){ e.stopImmediatePropagation(); e.preventDefault(); present(); }
+  else if(e.key==='p'||e.key==='P'){ e.stopImmediatePropagation(); e.preventDefault(); openCtrl(null); }
+}, true);
+
+function buildCtrl(w){
+  const d=w.document;
+  const styles=[...document.querySelectorAll('style')].map(s=>s.outerHTML).join('');
+  d.open();
+  d.write(`<!doctype html><html lang="ko"><head><meta charset="utf-8"><title>송출 컨트롤</title>${styles}
+<style>
+html,body{margin:0;height:100%;background:#0b0a22;color:#fff;font-family:Pretendard,'Pretendard Variable',sans-serif}
+#stage,#bar,#rcBox{display:none!important}
+.pm{display:grid;grid-template-rows:auto 1fr auto;height:100%;gap:14px;padding:18px 22px;box-sizing:border-box}
+.pm-top{display:flex;align-items:center;gap:18px}
+.pm-top h1{margin:0;font-size:20px;font-weight:700;color:#c9cdf7}
+.pm-num{font-size:30px;font-weight:800;font-variant-numeric:tabular-nums}
+.pm-label{font-size:20px;color:#ffd0e6;font-weight:700}
+.pm-clock{margin-left:auto;font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;color:#b8ecff}
+.pm-mid{display:grid;grid-template-columns:3fr 2fr;gap:18px;min-height:0}
+.pm-col{display:flex;flex-direction:column;gap:8px;min-height:0}
+.pm-cap{font-size:15px;font-weight:700;color:#9aa0d8;letter-spacing:.04em}
+.pv{position:relative;width:100%;aspect-ratio:2560/720;background:#05041a;border-radius:10px;overflow:hidden;border:2px solid #3a3880}
+.pv.cur{border-color:#ffb3d6}
+.pv .sl{position:absolute;left:0;top:0;width:2560px;height:720px;transform-origin:0 0}
+.pv .sl>section{position:absolute;inset:0;overflow:hidden;display:block!important}
+.pm-timer{display:none;align-items:center;gap:14px;background:#17153d;border-radius:12px;padding:12px 16px}
+.pm-timer.on{display:flex}
+.pm-timer b{font-size:44px;font-variant-numeric:tabular-nums}
+.pm-list{flex:1;min-height:0;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:6px;align-content:start;padding-right:4px}
+.pm-list button{all:unset;display:block;line-height:1.4;cursor:pointer;background:#17153d;border:1px solid #2c2a66;border-radius:8px;padding:7px 10px;font-size:14px;color:#dfe1ff;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.pm-list button.on{background:#e2507a;border-color:#e2507a;color:#fff;font-weight:700}
+.pm-bot{display:flex;gap:12px;align-items:center}
+.pm-bot button{font:700 20px Pretendard,sans-serif;color:#fff;background:#26237a;border:0;border-radius:12px;padding:16px 26px;cursor:pointer;min-height:56px}
+.pm-bot button.big{flex:1;font-size:26px;background:#3b37b8}
+.pm-bot button.warn{background:#5a2240}
+.pm-bot .hint{font-size:14px;color:#9aa0d8;margin-left:auto}
+</style></head><body>
+<div class="pm">
+ <div class="pm-top"><h1>송출 컨트롤</h1><span class="pm-num" id="n">-</span><span class="pm-label" id="lb"></span><span class="pm-clock" id="ck"></span></div>
+ <div class="pm-mid">
+  <div class="pm-col"><div class="pm-cap">현재 송출 화면</div><div class="pv cur" id="pc"><div class="sl" id="sc"></div></div>
+   <div class="pm-timer" id="tm"><span>라운드 타이머</span><b id="tt">30:00</b><span style="flex:1"></span>
+    <div class="pm-bot" style="gap:8px"><button type="button" id="ts">시작 / 정지</button><button type="button" id="tr" class="warn">리셋</button></div></div>
+  </div>
+  <div class="pm-col"><div class="pm-cap">다음 화면</div><div class="pv" id="pn"><div class="sl" id="sn"></div></div>
+   <div class="pm-cap" style="margin-top:6px">슬라이드 바로 가기</div><div class="pm-list" id="ls"></div></div>
+ </div>
+ <div class="pm-bot"><button type="button" id="bp" class="big">◀ 이전</button><button type="button" id="bn" class="big">다음 ▶</button>
+  <button type="button" id="bx" class="warn">송출 종료</button><span class="hint">←/→·Space 넘기기 · S 타이머 · R 리셋</span></div>
+</div></body></html>`);
+  d.close();
+  const O=window, S=C.S, $=id=>d.getElementById(id);
+  try{const v=getComputedStyle(document.documentElement).getPropertyValue('--bgimg');if(v)d.documentElement.style.setProperty('--bgimg',v)}catch(x){}
+  const key=k=>O.dispatchEvent(new KeyboardEvent('keydown',{key:k,bubbles:true}));
+  const lab=k=>(S[k]&&S[k].dataset.label)||('슬라이드 '+(k+1));
+  const ls=$('ls');
+  S.forEach((s,k)=>{const b=d.createElement('button');b.type='button';b.textContent=(k+1)+'. '+lab(k);b.onclick=()=>C.show(k);ls.appendChild(b)});
+  $('bp').onclick=()=>key('ArrowLeft'); $('bn').onclick=()=>key('ArrowRight');
+  $('ts').onclick=()=>key('s'); $('tr').onclick=()=>key('r');
+  $('bx').onclick=()=>{try{if(document.fullscreenElement)(document.exitFullscreen||document.webkitExitFullscreen).call(document)}catch(x){}};
+  w.addEventListener('keydown',e=>{const k=e.key;
+    if(['ArrowRight','ArrowLeft','PageDown','PageUp',' ','Enter','Home','End','s','S','r','R'].includes(k)){e.preventDefault();key(k)}});
+  const fitPv=()=>{for(const [p,s] of [['pc','sc'],['pn','sn']]){const W=$(p).clientWidth;$(s).style.transform='scale('+(W/2560)+')'}};
+  w.addEventListener('resize',fitPv);
+  let last=-1;
+  const put=(el,k)=>{el.innerHTML='';if(k<S.length){el.appendChild(S[k].cloneNode(true))}else{el.innerHTML='<div style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:90px;color:#6b6aa8">마지막 화면</div>'}};
+  const tick=()=>{
+    if(w.closed) return;
+    const i=C.idx();
+    if(i!==last){last=i;put($('sc'),i);put($('sn'),i+1);fitPv();
+      $('n').textContent=(i+1)+' / '+S.length;$('lb').textContent=lab(i);
+      [...ls.children].forEach((b,k)=>b.classList.toggle('on',k===i));
+      const on=ls.children[i];if(on)on.scrollIntoView({block:'nearest'});}
+    const rt=S[i].querySelector('.rt-time');
+    $('tm').classList.toggle('on',!!rt);
+    if(rt){$('tt').textContent=rt.textContent;const live=$('sc').querySelectorAll('.rt-time');live.forEach(x=>x.textContent=rt.textContent)}
+    const n=new Date();$('ck').textContent=String(n.getHours()).padStart(2,'0')+':'+String(n.getMinutes()).padStart(2,'0')+':'+String(n.getSeconds()).padStart(2,'0');
+    w.setTimeout(tick,250);
+  };
+  tick();
+}
+})();
 </script>
 </body>
 </html>
