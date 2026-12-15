@@ -1429,10 +1429,12 @@ async function present(){
       return;
     }
     const cur=sd.currentScreen;
-    const ext=sd.screens.find(s=>s!==cur && !s.isPrimary) || sd.screens.find(s=>s!==cur);
+    // 송출은 항상 확장(주 모니터가 아닌) 화면으로. 창이 이미 확장 화면에 있어도 메인 화면으로 가지 않게 함.
+    const ext=sd.screens.find(s=>!s.isPrimary) || sd.screens.find(s=>s!==cur);
+    const main=sd.screens.find(s=>s!==ext) || cur;
     try{ await document.documentElement.requestFullscreen({screen:ext}); }
     catch(x){ toast('2번 화면 전체화면이 막혔습니다. 전체화면 버튼을 한 번 더 눌러 주세요.'); return; }
-    openCtrl(cur);
+    openCtrl(main);
   } finally { busy=false; }
 }
 function openCtrl(scr){
